@@ -1249,11 +1249,13 @@ input[type="text"]:focus {
 .my-hand {
   display: flex;
   align-items: flex-end;
-  justify-content: center;
+  justify-content: safe center;
   padding: 20px 16px 6px;
   overflow-x: auto;
+  overflow-y: visible;
   min-height: 136px;
   scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
 }
 
 .playing-card {
@@ -1661,29 +1663,175 @@ input[type="text"]:focus {
   .hide-sm {
     display: none;
   }
+  .game-topbar {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .topbar-brand {
+    font-size: 1rem;
+  }
+  .hud-pill {
+    font-size: 0.68rem;
+    padding: 3px 8px;
+  }
+  .icon-btn {
+    width: 31px;
+    height: 31px;
+    font-size: 0.88rem;
+  }
+  .arena-wrapper {
+    padding: 4px 8px 6px;
+    gap: 6px;
+  }
+  .opponents-row {
+    gap: 6px;
+  }
+  .opponent-chip {
+    min-width: 0;
+    padding: 5px 10px;
+    gap: 7px;
+    border-radius: 12px;
+  }
+  .opponent-avatar {
+    width: 28px;
+    height: 28px;
+    font-size: 0.78rem;
+  }
+  .opponent-name {
+    font-size: 0.78rem;
+  }
+  .opponent-meta {
+    font-size: 0.68rem;
+  }
+  .opponent-mini-fan {
+    display: none;
+  }
   .poker-table-outer {
-    border-radius: 42px;
-    padding: 8px;
+    border-radius: 26px;
+    padding: 6px;
+    min-height: 145px;
+    max-height: 220px;
   }
   .poker-table-felt {
-    border-radius: 34px;
-    padding: 12px 14px;
+    border-radius: 20px;
+    padding: 8px 10px;
   }
   .felt-watermark {
-    font-size: 1.8rem;
+    font-size: 1.45rem;
+  }
+  .turn-banner {
+    font-size: 0.76rem;
+    padding: 4px 12px;
   }
   .pile-arena {
-    gap: 14px;
+    gap: 12px;
+  }
+  .pile-stack {
+    width: 62px;
+    height: 86px;
+  }
+  .pile-empty-ring,
+  .card-back {
+    width: 58px;
+    height: 82px;
+    border-radius: 8px;
+  }
+  .card-back::after {
+    font-size: 1.1rem;
   }
   .pile-info {
-    text-align: center;
+    text-align: left;
+    max-width: 195px;
+  }
+  .claim-badge {
+    font-size: 0.84rem;
+    padding: 4px 10px;
+    margin-bottom: 3px;
+  }
+  .pile-meta {
+    font-size: 0.74rem;
+  }
+  .last-play-text {
+    font-size: 0.72rem;
+  }
+  .reactions-bar {
+    gap: 4px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    padding-bottom: 2px;
+  }
+  .react-btn {
+    padding: 3px 8px;
+    font-size: 0.7rem;
+    flex-shrink: 0;
+  }
+  .action-panel {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .rank-selector-label {
+    font-size: 0.7rem;
+  }
+  .rank-buttons {
+    gap: 4px;
+  }
+  .rank-btn {
+    min-width: 31px;
+    height: 28px;
+    font-size: 0.75rem;
+    padding: 0 5px;
+    border-radius: 7px;
+  }
+  .action-buttons-row {
+    gap: 6px;
+    width: 100%;
+  }
+  .action-buttons-row .btn {
+    flex: 1;
+    padding: 9px 8px;
+    font-size: 0.8rem;
+    border-radius: 10px;
+  }
+  .hand-section {
+    padding: 6px 8px 10px;
+  }
+  .hand-header {
+    margin-bottom: 2px;
+  }
+  .my-status {
+    font-size: 0.78rem;
+    gap: 5px;
+  }
+  .my-score-pill, .my-cards-pill {
+    font-size: 0.68rem;
+    padding: 2px 7px;
+  }
+  .my-hand {
+    min-height: 98px;
+    padding: 14px 8px 4px;
   }
   .playing-card {
-    width: 64px;
-    height: 96px;
-    margin-left: -22px;
+    width: 54px;
+    height: 80px;
+    margin-left: -20px;
+    padding: 4px 5px;
+    border-radius: 8px;
+    transform: none;
+  }
+  .playing-card:hover {
+    transform: translateY(-8px);
+  }
+  .playing-card.selected {
+    transform: translateY(-14px);
+  }
+  .card-rank {
+    font-size: 0.8rem;
+  }
+  .card-suit-sm {
+    font-size: 0.68rem;
   }
   .card-suit-center {
-    font-size: 1.7rem;
+    font-size: 1.35rem;
   }
 }

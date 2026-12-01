@@ -28,50 +28,107 @@
   let selectedCardIds = new Set();
   let selectedDeclaredRank = null;
   let lastShownBluffTimestamp = 0;
+  let lastTurnSessionId = null;
+  let lastPileCount = 0;
   let soundEnabled = true;
 
   // ================= WEB AUDIO SFX =================
   let audioCtx = null;
-  function playTone(freq, duration = 0.12, type = 'sine', vol = 0.08) {
-    if (!soundEnabled) return;
+  function getCtx() {
+    if (!soundEnabled) return null;
     try {
       if (!audioCtx) {
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       }
       if (audioCtx.state === 'suspended') audioCtx.resume();
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-      gain.gain.setValueAtTime(vol, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + duration);
+      return audioCtx;
     } catch {
-      // Ignore audio errors
+      return null;
     }
   }
 
+  function playTone(freq, duration = 0.12, type = 'sine', vol = 0.08, delay = 0) {
+    const ctx = getCtx();
+    if (!ctx) return;
+    const t = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(vol, t + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + duration + 0.02);
+  }
+
+  function playCardNoise(duration = 0.08, highpass = 900, vol = 0.1) {
+    const ctx = getCtx();
+    if (!ctx) return;
+    const bufferSize = Math.floor(ctx.sampleRate * duration);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 1.8);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = highpass;
+    filter.Q.value = 1.2;
+
+    const gain = ctx.createGain();
+    gain.gain.value = vol;
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start();
+  }
+
   const sfx = {
-    cardSelect: () => playTone(540, 0.055, 'triangle', 0.055),
+    cardSelect: () => {
+      playCardNoise(0.04, 1800, 0.09);
+      playTone(620, 0.045, 'triangle', 0.04);
+    },
     playCards: () => {
-      playTone(320, 0.08, 'triangle', 0.085);
-      setTimeout(() => playTone(440, 0.09, 'triangle', 0.065), 55);
+      playCardNoise(0.11, 1200, 0.16);
+      playTone(240, 0.07, 'triangle', 0.07);
+      playTone(360, 0.08, 'triangle', 0.05, 0.05);
+    },
+    passTurn: () => {
+      playTone(170, 0.06, 'sine', 0.09, 0);
+      playTone(140, 0.07, 'sine', 0.08, 0.09);
+    },
+    yourTurn: () => {
+      playTone(587.33, 0.12, 'sine', 0.06, 0);
+      playTone(880, 0.18, 'sine', 0.06, 0.08);
+    },
+    bluffCall: () => {
+      playTone(220, 0.18, 'sawtooth', 0.06, 0);
+      playTone(277.18, 0.18, 'sawtooth', 0.05, 0.04);
     },
     bluffCaught: () => {
-      playTone(440, 0.14, 'sawtooth', 0.075);
-      setTimeout(() => playTone(310, 0.25, 'sawtooth', 0.075), 140);
+      playTone(440, 0.14, 'sawtooth', 0.08, 0);
+      playTone(349, 0.14, 'sawtooth', 0.08, 0.12);
+      playTone(261, 0.28, 'sawtooth', 0.08, 0.24);
     },
     bluffTruth: () => {
-      playTone(523, 0.11, 'sine', 0.085);
-      setTimeout(() => playTone(659, 0.18, 'sine', 0.085), 110);
+      playTone(523.25, 0.12, 'triangle', 0.09, 0);
+      playTone(659.25, 0.12, 'triangle', 0.09, 0.1);
+      playTone(783.99, 0.22, 'triangle', 0.09, 0.2);
     },
     win: () => {
-      [523, 659, 784, 1046].forEach((f, i) => {
-        setTimeout(() => playTone(f, 0.2, 'triangle', 0.085), i * 100);
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+        playTone(f, 0.22, 'triangle', 0.09, i * 0.1);
       });
+    },
+    pop: () => {
+      playTone(740, 0.06, 'sine', 0.05, 0);
     },
   };
 
@@ -319,10 +376,12 @@
   btnPass.addEventListener('click', () => {
     socket.emit('pass_turn', {}, (res) => {
       if (res?.error) toast(res.error, 'error');
+      else sfx.passTurn();
     });
   });
 
   btnCallBluff.addEventListener('click', () => {
+    sfx.bluffCall();
     socket.emit('call_bluff', {}, (res) => {
       if (res?.error) toast(res.error, 'error');
     });
@@ -638,11 +697,14 @@
     const canSelect = isMyTurn && !state.pendingWinnerSessionId;
     const total = state.myHand.length;
     const mid = (total - 1) / 2;
+    const isMobile = window.innerWidth <= 640;
+    const overlap = isMobile ? (total > 16 ? -26 : -18) : total > 18 ? -30 : -24;
 
     state.myHand.forEach((card, idx) => {
       const el = document.createElement('div');
       el.className = `playing-card ${isRedSuit(card.suit) ? 'red' : 'black'}`;
       if (selectedCardIds.has(card.id)) el.classList.add('selected');
+      if (idx > 0) el.style.marginLeft = `${overlap}px`;
 
       // Subtle ergonomic card fan arc
       const norm = total > 1 ? (idx - mid) / Math.max(mid, 1) : 0;
@@ -790,15 +852,31 @@
 
   // ================= SOCKET EVENTS =================
   socket.on('room_state', (newState) => {
+    const prevTurn = lastTurnSessionId;
+    const prevPile = lastPileCount;
     state = newState;
+    lastTurnSessionId = state.turnSessionId;
+    lastPileCount = state.pileCount;
+
     if (state.status === 'lobby') {
       renderLobby();
     } else {
+      if (state.pileCount > prevPile && state.lastPlay?.sessionId !== state.mySessionId) {
+        sfx.playCards();
+      }
+      if (
+        state.status === 'playing' &&
+        state.turnSessionId === state.mySessionId &&
+        prevTurn !== state.mySessionId
+      ) {
+        sfx.yourTurn();
+      }
       renderGame();
     }
   });
 
   socket.on('player_reaction', ({ sessionId: fromId, name, emoji, text }) => {
+    sfx.pop();
     const label = text ? `${emoji} ${text}` : emoji;
     const targetChip = opponentsRow.querySelector(`[data-session-id="${fromId}"]`);
     if (targetChip) {

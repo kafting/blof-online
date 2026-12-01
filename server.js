@@ -13,6 +13,12 @@ const {
   decideBotMove,
   addLog,
 } = require('./gameEngine');
+const {
+  startPistiRound,
+  playPistiCard,
+  decidePistiBotMove,
+  getPistiClientState,
+} = require('./pistiEngine');
 
 const app = express();
 const server = http.createServer(app);
@@ -69,6 +75,13 @@ function scheduleBotTurnIfNeeded(room, extraDelayMs = 0) {
     const bot = liveRoom.players[liveRoom.turnIndex];
     if (!bot || !bot.isBot) return;
 
+    if (liveRoom.gameType === 'pisti') {
+      const cardId = decidePistiBotMove(liveRoom, bot);
+      playPistiCard(liveRoom, bot.sessionId, cardId);
+      broadcastRoom(liveRoom);
+      return;
+    }
+
     const move = decideBotMove(liveRoom, bot);
     let bluffDelay = 0;
 
@@ -99,7 +112,11 @@ function scheduleBotTurnIfNeeded(room, extraDelayMs = 0) {
 function broadcastRoom(room, botExtraDelayMs = 0) {
   for (const player of room.players) {
     if (player.socketId) {
-      io.to(player.socketId).emit('room_state', getClientState(room, player.sessionId));
+      const payload =
+        room.gameType === 'pisti'
+          ? getPistiClientState(room, player.sessionId)
+          : getClientState(room, player.sessionId);
+      io.to(player.socketId).emit('room_state', payload);
     }
   }
   scheduleBotTurnIfNeeded(room, botExtraDelayMs);
@@ -254,6 +271,12 @@ io.on('connection', (socket) => {
     if (['free', 'locked'].includes(newSettings.rankRule)) {
       room.settings.rankRule = newSettings.rankRule;
     }
+    if (['51', '101', '151', 51, 101, 151].includes(newSettings.pistiTarget)) {
+      room.settings.pistiTarget = Number(newSettings.pistiTarget);
+    }
+    if (['blof', 'pisti'].includes(newSettings.gameType)) {
+      room.gameType = newSettings.gameType;
+    }
 
     cb?.({ ok: true });
     broadcastRoom(room);
@@ -274,7 +297,19 @@ io.on('connection', (socket) => {
       addLog(room, `🤖 Tek kişilik mod için ${bot.name} masaya eklendi.`, 'system');
     }
 
-    const res = startRound(room);
+    const res = room.gameType === 'pisti' ? startPistiRound(room) : startRound(room);
+    if (res.error) return cb?.(res);
+
+    cb?.({ ok: true });
+    broadcastRoom(room);
+  });
+
+  socket.on('play_pisti_card', ({ cardId }, cb) => {
+    const found = findRoomBySocket(socket.id);
+    if (!found) return cb?.({ error: 'Oda bulunamadı.' });
+    const { room, player } = found;
+
+    const res = playPistiCard(room, player.sessionId, cardId);
     if (res.error) return cb?.(res);
 
     cb?.({ ok: true });

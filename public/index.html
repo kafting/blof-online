@@ -88,7 +88,15 @@
         <!-- Settings Panel -->
         <div class="lobby-panel">
           <div class="panel-head">
-            <h3>Masa Ayarları</h3>
+            <h3>Oyun &amp; Masa Ayarları</h3>
+          </div>
+
+          <div class="seg-setting">
+            <span class="seg-label">Oyun Türü</span>
+            <div class="segmented" data-setting="gameType">
+              <button type="button" class="seg-btn active" data-value="blof">🃏 Blöf</button>
+              <button type="button" class="seg-btn" data-value="pisti">⚡ Pişti</button>
+            </div>
           </div>
 
           <div class="seg-setting">
@@ -99,37 +107,53 @@
             </div>
           </div>
 
-          <div class="seg-setting">
-            <span class="seg-label">Kart Dağıtımı</span>
-            <div class="segmented" data-setting="dealMode">
-              <button type="button" class="seg-btn active" data-value="full">Tüm Deste Eşit</button>
-              <button type="button" class="seg-btn" data-value="13">Kişi Başı 13 Kart</button>
+          <div id="blof-settings-group">
+            <div class="seg-setting">
+              <span class="seg-label">Kart Dağıtımı</span>
+              <div class="segmented" data-setting="dealMode">
+                <button type="button" class="seg-btn active" data-value="full">Tüm Deste Eşit</button>
+                <button type="button" class="seg-btn" data-value="13">Kişi Başı 13 Kart</button>
+              </div>
+            </div>
+
+            <div class="seg-setting">
+              <span class="seg-label">Deste Sayısı</span>
+              <div class="segmented" data-setting="deckCount">
+                <button type="button" class="seg-btn active" data-value="auto">Otomatik</button>
+                <button type="button" class="seg-btn" data-value="1">1 Deste</button>
+                <button type="button" class="seg-btn" data-value="2">2 Deste</button>
+              </div>
+            </div>
+
+            <div class="seg-setting">
+              <span class="seg-label">Puanlama</span>
+              <div class="segmented" data-setting="scoringMode">
+                <button type="button" class="seg-btn active" data-value="cards">Kalan Kartlar</button>
+                <button type="button" class="seg-btn" data-value="round">+100 Puan</button>
+              </div>
+            </div>
+
+            <div class="seg-setting">
+              <span class="seg-label">Kart Değeri Kuralı</span>
+              <div class="segmented" data-setting="rankRule">
+                <button type="button" class="seg-btn active" data-value="free">Serbest (Değişebilir)</button>
+                <button type="button" class="seg-btn" data-value="locked">Aynı Değer Zorunlu</button>
+              </div>
             </div>
           </div>
 
-          <div class="seg-setting">
-            <span class="seg-label">Deste Sayısı</span>
-            <div class="segmented" data-setting="deckCount">
-              <button type="button" class="seg-btn active" data-value="auto">Otomatik</button>
-              <button type="button" class="seg-btn" data-value="1">1 Deste</button>
-              <button type="button" class="seg-btn" data-value="2">2 Deste</button>
+          <div id="pisti-settings-group" class="hidden">
+            <div class="seg-setting">
+              <span class="seg-label">Hedef Puan (Bitiş)</span>
+              <div class="segmented" data-setting="pistiTarget">
+                <button type="button" class="seg-btn" data-value="51">51 Puan</button>
+                <button type="button" class="seg-btn active" data-value="101">101 Puan</button>
+                <button type="button" class="seg-btn" data-value="151">151 Puan</button>
+              </div>
             </div>
-          </div>
-
-          <div class="seg-setting">
-            <span class="seg-label">Puanlama</span>
-            <div class="segmented" data-setting="scoringMode">
-              <button type="button" class="seg-btn active" data-value="cards">Kalan Kartlar</button>
-              <button type="button" class="seg-btn" data-value="round">+100 Puan</button>
-            </div>
-          </div>
-
-          <div class="seg-setting">
-            <span class="seg-label">Kart Değeri Kuralı</span>
-            <div class="segmented" data-setting="rankRule">
-              <button type="button" class="seg-btn active" data-value="free">Serbest (Değişebilir)</button>
-              <button type="button" class="seg-btn" data-value="locked">Aynı Değer Zorunlu</button>
-            </div>
+            <p class="panel-tip" style="margin-top:8px;">
+              <strong>Pişti Puanları:</strong> As = 1, Vale = 1, 2♣ = 2, 10♦ = 3, Kart Fazlası = 3, Pişti = 10, Vale Pişti = 20 puan.
+            </p>
           </div>
 
           <p id="host-only-note" class="muted-note hidden">Ayarları sadece masa kurucusu değiştirebilir.</p>
@@ -323,6 +347,14 @@
         <ul>
           <li>Elindeki son kartları atan oyuncuya rakipler son kez "Blöf!" diyebilir. Yakalanmazsa (veya doğru çıkarsa) eli kazanır!</li>
           <li>Puanlama, lobideki seçime göre rakiplerin elinde kalan kart sayısı kadar veya el başına +100 puan şeklinde hesaplanır.</li>
+        </ul>
+        <hr style="border:none;border-top:1px solid rgba(255,255,255,0.1);margin:14px 0;" />
+        <h4>⚡ Pişti Kuralları</h4>
+        <ul>
+          <li>Masaya 3 kapalı, en üste 1 açık kart konur; her oyuncuya 4'er kart dağıtılır.</li>
+          <li>Yerdeki açık kartla <strong>aynı değerde</strong> kart veya <strong>Vale (J)</strong> atarak ortadaki tüm kartları toplarsın.</li>
+          <li>Yerde <strong>tek kart</strong> varken aynı değerde kartla alırsan <strong>PİŞTİ (+10 puan)</strong>, Vale ile Vale'yi alırsan <strong>Çift Pişti (+20 puan)</strong> olur!</li>
+          <li>El sonu puanları: As = 1, Vale = 1, Sinek 2 = 2, Karo 10 = 3, En Çok Kart = +3 puan. Hedef puana (51/101/151) ilk ulaşan maçı kazanır.</li>
         </ul>
       </div>
     </div>

@@ -1034,6 +1034,25 @@ input[type="text"]:focus {
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 
+.pile-top-card {
+  position: relative;
+  z-index: 4;
+  width: 86px;
+  height: 122px;
+  border-radius: 11px;
+  background: linear-gradient(165deg, var(--card-white), var(--card-ivory));
+  border: 2px solid var(--gold-300);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.58);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 6px 7px;
+  animation: modalIn 0.2s ease;
+}
+
+.pile-top-card.red { color: var(--card-red); }
+.pile-top-card.black { color: var(--card-black); }
+
 .pile-info {
   text-align: left;
   max-width: 280px;
@@ -1731,7 +1750,8 @@ input[type="text"]:focus {
     height: 86px;
   }
   .pile-empty-ring,
-  .card-back {
+  .card-back,
+  .pile-top-card {
     width: 58px;
     height: 82px;
     border-radius: 8px;

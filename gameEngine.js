@@ -79,6 +79,7 @@ function generateRoomCode() {
 function createRoom(code, hostPlayer) {
   return {
     code,
+    gameType: 'blof', // 'blof' | 'pisti'
     hostSessionId: hostPlayer.sessionId,
     status: 'lobby', // 'lobby' | 'playing' | 'round_over'
     settings: {
@@ -87,6 +88,7 @@ function createRoom(code, hostPlayer) {
       deckCount: 'auto', // 'auto' | 1 | 2
       scoringMode: 'cards', // 'cards' (kalan kartlara göre) | 'round' (el başına +100)
       rankRule: 'free', // 'free' (her tur istenen değer) | 'locked' (aynı değer zorunlu)
+      pistiTarget: 101, // 51 | 101 | 151
     },
     players: [hostPlayer],
     roundNumber: 0,
@@ -449,6 +451,7 @@ function getClientState(room, viewerSessionId) {
   const currentPlayer = room.players[room.turnIndex] || null;
 
   return {
+    gameType: 'blof',
     code: room.code,
     hostSessionId: room.hostSessionId,
     status: room.status,

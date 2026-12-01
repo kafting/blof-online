@@ -28,6 +28,7 @@
   let selectedCardIds = new Set();
   let selectedDeclaredRank = null;
   let lastShownBluffTimestamp = 0;
+  let lastShownPistiTimestamp = 0;
   let lastTurnSessionId = null;
   let lastPileCount = 0;
   let soundEnabled = true;
@@ -150,6 +151,9 @@
   const btnAddBot = document.getElementById('btn-add-bot');
   const hostOnlyNote = document.getElementById('host-only-note');
   const btnStartGame = document.getElementById('btn-start-game');
+  const blofSettingsGroup = document.getElementById('blof-settings-group');
+  const pistiSettingsGroup = document.getElementById('pisti-settings-group');
+  const topbarBrand = document.querySelector('.topbar-brand');
 
   const gameRoomPill = document.getElementById('game-room-pill');
   const gameRoundPill = document.getElementById('game-round-pill');
@@ -333,7 +337,11 @@
     group.querySelectorAll('.seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (!state || state.hostSessionId !== state.mySessionId) return;
-        const payload = { ...state.settings, [key]: btn.dataset.value };
+        const payload = {
+          ...state.settings,
+          gameType: state.gameType || 'blof',
+          [key]: btn.dataset.value,
+        };
         socket.emit('update_settings', payload, (res) => {
           if (res?.error) toast(res.error, 'error');
         });
@@ -356,6 +364,17 @@
 
   btnPlayCards.addEventListener('click', () => {
     if (!state || selectedCardIds.size === 0) return;
+
+    if (state.gameType === 'pisti') {
+      const cardId = Array.from(selectedCardIds)[0];
+      socket.emit('play_pisti_card', { cardId }, (res) => {
+        if (res?.error) return toast(res.error, 'error');
+        sfx.playCards();
+        selectedCardIds.clear();
+      });
+      return;
+    }
+
     const isLocked = state.settings.rankRule === 'locked' && state.currentRank;
     const declaredRank = isLocked ? state.currentRank : selectedDeclaredRank;
     if (!declaredRank) return toast('Lütfen bir kart değeri seç!', 'error');
@@ -509,9 +528,14 @@
     });
 
     // Update segmented buttons active states
+    const currentGameType = state.gameType || 'blof';
+    blofSettingsGroup.classList.toggle('hidden', currentGameType !== 'blof');
+    pistiSettingsGroup.classList.toggle('hidden', currentGameType !== 'pisti');
+
     document.querySelectorAll('.segmented').forEach((group) => {
       const key = group.dataset.setting;
-      const currentVal = String(state.settings[key]);
+      const currentVal =
+        key === 'gameType' ? currentGameType : String(state.settings[key]);
       group.querySelectorAll('.seg-btn').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.value === currentVal);
         btn.disabled = !isHost;
@@ -527,7 +551,14 @@
   }
 
   function renderGame() {
+    if (state.gameType === 'pisti') {
+      renderPistiGame();
+      return;
+    }
     showScreen('game');
+    topbarBrand.textContent = 'BLÖF';
+    btnPass.classList.remove('hidden');
+    btnCallBluff.classList.remove('hidden');
 
     const me = state.players.find((p) => p.sessionId === state.mySessionId);
     const isMyTurn = state.turnSessionId === state.mySessionId && state.status === 'playing';
@@ -689,6 +720,146 @@
     }
   }
 
+  function renderPistiGame() {
+    showScreen('game');
+    const ps = state.pistiState;
+    const me = state.players.find((p) => p.sessionId === state.mySessionId);
+    const isMyTurn = state.turnSessionId === state.mySessionId && state.status === 'playing';
+    const turnPlayer = state.players.find((p) => p.sessionId === state.turnSessionId);
+
+    topbarBrand.textContent = 'PİŞTİ';
+    gameRoomPill.textContent = `ODA: ${state.code}`;
+    gameRoundPill.textContent = `${state.roundNumber}. EL`;
+    gameDirPill.textContent = `Deste: ${ps ? ps.deckCount : 0} kart`;
+
+    btnPass.classList.add('hidden');
+    btnCallBluff.classList.add('hidden');
+    rankSelectorWrap.classList.add('hidden');
+    myLastCardsEl.classList.add('hidden');
+
+    // Opponents
+    opponentsRow.innerHTML = '';
+    state.players
+      .filter((p) => p.sessionId !== state.mySessionId)
+      .forEach((p) => {
+        const chip = document.createElement('div');
+        chip.className = 'opponent-chip';
+        chip.dataset.sessionId = p.sessionId;
+        if (p.sessionId === state.turnSessionId && state.status === 'playing') {
+          chip.classList.add('active-turn');
+        }
+        if (!p.connected) chip.classList.add('disconnected');
+
+        chip.innerHTML = `
+          <div class="opponent-avatar ${p.isBot ? 'bot' : ''}">${
+          p.isBot ? '🤖' : escapeHtml(p.name.charAt(0).toUpperCase())
+        }</div>
+          <div class="opponent-info">
+            <span class="opponent-name">${escapeHtml(p.name)}</span>
+            <span class="opponent-meta">${p.cardCount} el · ${p.capturedCount} topladı · ${p.score}p</span>
+          </div>
+        `;
+        if (p.sessionId === state.turnSessionId && state.status === 'playing') {
+          const b = document.createElement('span');
+          b.className = 'opponent-badge';
+          b.textContent = 'SIRADA';
+          chip.appendChild(b);
+        }
+        opponentsRow.appendChild(chip);
+      });
+
+    // Turn banner
+    if (state.status === 'round_over') {
+      turnBanner.className = 'turn-banner';
+      turnBanner.textContent = `🏆 ${state.roundWinner?.name || ''} eli önde bitirdi!`;
+    } else if (isMyTurn) {
+      turnBanner.className = 'turn-banner my-turn';
+      turnBanner.textContent = ps?.topCard
+        ? `✨ Sıra SENDE! ${ps.topCard.rank}${ps.topCard.suit} veya Vale (J) ile al, ya da bir kart at.`
+        : '✨ Sıra SENDE! Yere bir kart at.';
+    } else {
+      turnBanner.className = 'turn-banner';
+      turnBanner.textContent = `⏳ Sıra ${turnPlayer ? turnPlayer.name : '...'} oyuncusunda`;
+    }
+
+    // Center Pile (show face-down stack underneath + top face-up card)
+    pileStack.innerHTML = '';
+    if (!ps || ps.pileCount === 0) {
+      pileStack.innerHTML = '<div class="pile-empty-ring">Masa Boş</div>';
+    } else {
+      const underCount = Math.min(ps.pileCount - 1, 4);
+      for (let i = 0; i < underCount; i++) {
+        const back = document.createElement('div');
+        back.className = 'card-back';
+        const rot = (i - underCount / 2) * 5;
+        back.style.transform = `translate(${i * -2}px, ${i * 1.5}px) rotate(${rot}deg)`;
+        pileStack.appendChild(back);
+      }
+      if (ps.topCard) {
+        const top = ps.topCard;
+        const cardEl = document.createElement('div');
+        cardEl.className = `pile-top-card ${isRedSuit(top.suit) ? 'red' : 'black'}`;
+        cardEl.innerHTML = `
+          <div class="card-corner">
+            <span class="card-rank">${top.rank}</span>
+            <span class="card-suit-sm">${top.suit}</span>
+          </div>
+          <div class="card-suit-center">${top.suit}</div>
+          <div class="card-corner bottom">
+            <span class="card-rank">${top.rank}</span>
+            <span class="card-suit-sm">${top.suit}</span>
+          </div>
+        `;
+        pileStack.appendChild(cardEl);
+      }
+    }
+
+    claimBadge.textContent = ps?.topCard
+      ? `Açık Kart: ${ps.topCard.rank}${ps.topCard.suit}`
+      : 'Masa Temiz';
+    pileMeta.textContent = `Ortada ${ps ? ps.pileCount : 0} kart · Destede ${ps ? ps.deckCount : 0} kart`;
+
+    if (ps?.lastPlayedCard && ps?.lastPlayedBy) {
+      lastPlayText.textContent = `Son hamle: ${ps.lastPlayedBy} (${ps.lastPlayedCard.rank}${ps.lastPlayedCard.suit})`;
+    } else {
+      lastPlayText.textContent = 'İlk hamle bekleniyor.';
+    }
+
+    if (me) {
+      myAvatar.textContent = me.name.charAt(0).toUpperCase();
+      myNameLabel.textContent = me.name;
+      myScorePill.textContent = `${me.score} / ${state.settings.pistiTarget || 101} Puan`;
+      myCardsPill.textContent = `${me.capturedCount} Topladın`;
+    }
+
+    const handIds = new Set(state.myHand.map((c) => c.id));
+    for (const id of Array.from(selectedCardIds)) {
+      if (!handIds.has(id)) selectedCardIds.delete(id);
+    }
+
+    renderHand();
+    updateActionButtons();
+    renderLogs();
+
+    // Pişti celebration SFX & toast
+    if (ps?.lastPistiEvent && ps.lastPistiEvent.timestamp !== lastShownPistiTimestamp) {
+      lastShownPistiTimestamp = ps.lastPistiEvent.timestamp;
+      const ev = ps.lastPistiEvent;
+      if (ev.type === 'pisti' || ev.type === 'double_pisti') {
+        sfx.bluffTruth();
+        toast(`🔥 ${ev.type === 'double_pisti' ? 'ÇİFT PİŞTİ' : 'PİŞTİ'}! ${ev.playerName} +${ev.points} puan!`);
+      } else if (ev.type === 'capture') {
+        sfx.playCards();
+      }
+    }
+
+    if (state.status === 'round_over' && state.roundWinner) {
+      showRoundOverModal();
+    } else {
+      modalRoundOver.classList.add('hidden');
+    }
+  }
+
   function renderHand() {
     myHandEl.innerHTML = '';
     if (!state) return;
@@ -728,6 +899,18 @@
       el.addEventListener('click', () => {
         if (!canSelect) return;
         sfx.cardSelect();
+        if (state.gameType === 'pisti') {
+          if (selectedCardIds.has(card.id)) {
+            // Second tap on same selected card plays it immediately!
+            btnPlayCards.click();
+            return;
+          }
+          selectedCardIds.clear();
+          selectedCardIds.add(card.id);
+          renderHand();
+          updateActionButtons();
+          return;
+        }
         if (selectedCardIds.has(card.id)) {
           selectedCardIds.delete(card.id);
         } else {
@@ -745,6 +928,13 @@
     if (!state) return;
     const isMyTurn = state.turnSessionId === state.mySessionId && state.status === 'playing';
     const count = selectedCardIds.size;
+
+    if (state.gameType === 'pisti') {
+      btnPlayCards.disabled = !(isMyTurn && count === 1);
+      btnPlayCards.textContent = count === 1 ? '🃏 Kartı At (veya Çift Tıkla)' : 'Kart Seç';
+      return;
+    }
+
     const isLocked = state.settings.rankRule === 'locked' && state.currentRank;
 
     const activeRank = isLocked ? state.currentRank : selectedDeclaredRank;
@@ -820,6 +1010,38 @@
   function showRoundOverModal() {
     sfx.win();
     const w = state.roundWinner;
+
+    if (state.gameType === 'pisti') {
+      const breakdown = state.pistiState?.roundBreakdown || [];
+      if (w.isMatchWin) {
+        winnerHeadline.textContent = `🏆 ${w.name} Pişti Maçını Kazandı!`;
+        winnerSubtext.textContent = `${state.settings.pistiTarget || 101} hedef puanına ulaştı!`;
+      } else {
+        winnerHeadline.textContent = `${state.roundNumber}. El Tamamlandı`;
+        winnerSubtext.textContent = `El lideri: ${w.name} (+${w.pointsEarned} puan) · Hedef: ${state.settings.pistiTarget || 101}`;
+      }
+
+      scoreboardBody.innerHTML = '';
+      const sorted = [...breakdown].sort((a, b) => b.totalScore - a.totalScore);
+      sorted.forEach((b) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><strong>${escapeHtml(b.name)}</strong>${b.pistiCount > 0 ? ` 🔥×${b.pistiCount}` : ''}</td>
+          <td>${b.capturedCount} kart${b.majorityPts ? ' (+3)' : ''}</td>
+          <td>+${b.roundTotal}p</td>
+          <td><strong>${b.totalScore}</strong></td>
+        `;
+        scoreboardBody.appendChild(tr);
+      });
+
+      const isHost = state.hostSessionId === state.mySessionId;
+      btnNextRound.textContent = w.isMatchWin ? '🃏 Yeni Maç Başlat' : '🃏 Yeni El Dağıt';
+      btnNextRound.classList.toggle('hidden', !isHost);
+      waitHostNext.classList.toggle('hidden', isHost);
+      modalRoundOver.classList.remove('hidden');
+      return;
+    }
+
     winnerHeadline.textContent = `${w.name} ${state.roundNumber}. Eli Kazandı!`;
     winnerSubtext.textContent = `Bu elden +${w.pointsEarned} puan kazandı.`;
 

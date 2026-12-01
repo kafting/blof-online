@@ -103,6 +103,7 @@
   const claimBadge = document.getElementById('claim-badge');
   const pileMeta = document.getElementById('pile-meta');
   const lastPlayText = document.getElementById('last-play-text');
+  const myLastCardsEl = document.getElementById('my-last-cards');
 
   const rankSelectorWrap = document.getElementById('rank-selector-wrap');
   const rankButtonsEl = document.getElementById('rank-buttons');
@@ -298,7 +299,8 @@
 
   btnPlayCards.addEventListener('click', () => {
     if (!state || selectedCardIds.size === 0) return;
-    const declaredRank = state.currentRank || selectedDeclaredRank;
+    const isLocked = state.settings.rankRule === 'locked' && state.currentRank;
+    const declaredRank = isLocked ? state.currentRank : selectedDeclaredRank;
     if (!declaredRank) return toast('Lütfen bir kart değeri seç!', 'error');
 
     socket.emit(
@@ -525,6 +527,7 @@
       });
 
     // Turn banner
+    const isLocked = state.settings.rankRule === 'locked' && state.currentRank;
     if (state.status === 'round_over') {
       turnBanner.className = 'turn-banner';
       turnBanner.textContent = `🏆 ${state.roundWinner?.name || ''} eli kazandı!`;
@@ -533,10 +536,10 @@
       if (state.pendingWinnerSessionId) {
         const pw = state.players.find((p) => p.sessionId === state.pendingWinnerSessionId);
         turnBanner.textContent = `⚡ ${pw?.name} son kartını attı! BLÖF diyebilir veya Pas geçebilirsin.`;
-      } else if (!state.currentRank) {
-        turnBanner.textContent = '✨ Sıra SENDE! Kartlarını seç, değerini söyle ve masaya at.';
-      } else {
+      } else if (isLocked) {
         turnBanner.textContent = `✨ Sıra SENDE! ${state.currentRankLabel} ekle, Pas geç veya BLÖF de.`;
+      } else {
+        turnBanner.textContent = '✨ Sıra SENDE! Kartlarını seç, değerini söyle ve masaya at (ya da Pas/BLÖF).';
       }
     } else {
       turnBanner.className = 'turn-banner';
@@ -560,21 +563,38 @@
     }
 
     // Pile text
-    if (state.currentRank) {
+    if (state.lastPlay) {
+      claimBadge.textContent = `🗣️ ${state.lastPlay.count} tane ${state.lastPlay.declaredLabel}`;
+    } else if (state.currentRank) {
       claimBadge.textContent = `İddia: ${state.currentRankLabel}`;
     } else {
       claimBadge.textContent = 'Yeni Tur — Serbest Değer';
     }
-    pileMeta.textContent = `Ortada ${state.pileCount} kapalı kart var`;
+    pileMeta.textContent = `Ortada toplam ${state.pileCount} kapalı kart var`;
 
     if (state.lastPlay) {
-      lastPlayText.textContent = `Son hamle: ${state.lastPlay.name}, ${state.lastPlay.count} tane ${state.lastPlay.declaredLabel} attı.`;
+      lastPlayText.textContent = `${state.lastPlay.name} yere ${state.lastPlay.count} tane ${state.lastPlay.declaredLabel} attığını söyledi.`;
     } else {
       lastPlayText.textContent = 'Masa temiz, ilk hamle bekleniyor.';
     }
 
-    // Rank selector visibility
-    const showRankPicker = isMyTurn && !state.currentRank && !state.pendingWinnerSessionId;
+    // Show your own actual cards if you made the last play
+    if (state.lastPlay && Array.isArray(state.lastPlay.myCards) && state.lastPlay.myCards.length > 0) {
+      myLastCardsEl.innerHTML = '<span>Senin attığın:</span>';
+      state.lastPlay.myCards.forEach((c) => {
+        const pill = document.createElement('span');
+        pill.className = `mini-face-pill ${isRedSuit(c.suit) ? 'red' : 'black'}`;
+        pill.textContent = `${c.rank}${c.suit}`;
+        myLastCardsEl.appendChild(pill);
+      });
+      myLastCardsEl.classList.remove('hidden');
+    } else {
+      myLastCardsEl.classList.add('hidden');
+      myLastCardsEl.innerHTML = '';
+    }
+
+    // Rank selector visibility: show whenever it's your turn (unless locked to currentRank)
+    const showRankPicker = isMyTurn && !state.pendingWinnerSessionId && !isLocked;
     rankSelectorWrap.classList.toggle('hidden', !showRankPicker);
 
     // My status
@@ -663,15 +683,15 @@
     if (!state) return;
     const isMyTurn = state.turnSessionId === state.mySessionId && state.status === 'playing';
     const count = selectedCardIds.size;
+    const isLocked = state.settings.rankRule === 'locked' && state.currentRank;
 
-    const hasRank = Boolean(state.currentRank || selectedDeclaredRank);
+    const activeRank = isLocked ? state.currentRank : selectedDeclaredRank;
+    const hasRank = Boolean(activeRank);
     const canPlay = isMyTurn && !state.pendingWinnerSessionId && count > 0 && hasRank;
     btnPlayCards.disabled = !canPlay;
 
-    if (state.currentRank) {
-      btnPlayCards.textContent = `${state.currentRankLabel} Olarak At (${count})`;
-    } else if (selectedDeclaredRank) {
-      btnPlayCards.textContent = `${RANK_LABELS[selectedDeclaredRank]} Olarak At (${count})`;
+    if (activeRank) {
+      btnPlayCards.textContent = `${count} Tane ${RANK_LABELS[activeRank]} At`;
     } else {
       btnPlayCards.textContent = `Kartları At (${count})`;
     }

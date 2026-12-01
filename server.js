@@ -251,6 +251,9 @@ io.on('connection', (socket) => {
     if (['cards', 'round'].includes(newSettings.scoringMode)) {
       room.settings.scoringMode = newSettings.scoringMode;
     }
+    if (['free', 'locked'].includes(newSettings.rankRule)) {
+      room.settings.rankRule = newSettings.rankRule;
+    }
 
     cb?.({ ok: true });
     broadcastRoom(room);

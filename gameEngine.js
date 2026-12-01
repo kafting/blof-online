@@ -86,6 +86,7 @@ function createRoom(code, hostPlayer) {
       dealMode: 'full', // 'full' (tüm deste eşit) | '13' (kişi başı 13 kart)
       deckCount: 'auto', // 'auto' | 1 | 2
       scoringMode: 'cards', // 'cards' (kalan kartlara göre) | 'round' (el başına +100)
+      rankRule: 'free', // 'free' (her tur istenen değer) | 'locked' (aynı değer zorunlu)
     },
     players: [hostPlayer],
     roundNumber: 0,
@@ -267,7 +268,7 @@ function playCards(room, sessionId, cardIds, declaredRank) {
 
   // Determine rank
   let finalRank = room.currentRank;
-  if (!finalRank) {
+  if (room.settings.rankRule !== 'locked' || !finalRank) {
     if (!declaredRank || !RANKS.includes(declaredRank)) {
       return { error: 'Geçerli bir kart değeri seçmelisin.' };
     }
@@ -465,6 +466,9 @@ function getClientState(room, viewerSessionId) {
           count: room.lastPlay.count,
           declaredRank: room.lastPlay.declaredRank,
           declaredLabel: RANK_LABELS[room.lastPlay.declaredRank],
+          // Only reveal the actual cards to the player who threw them
+          myCards:
+            room.lastPlay.sessionId === viewerSessionId ? room.lastPlay.cards : null,
         }
       : null,
     pendingWinnerSessionId: room.pendingWinnerSessionId,
@@ -550,6 +554,23 @@ function decideBotMove(room, botPlayer) {
     return { action: 'bluff' };
   }
   if (roll < bluffCallThreshold + 0.36 && botPlayer.hand.length > 0) {
+    if (room.settings.rankRule === 'free') {
+      // In free rank mode, bot can switch to a rank it actually holds or bluff
+      const byRank = {};
+      for (const c of botPlayer.hand) {
+        if (!byRank[c.rank]) byRank[c.rank] = [];
+        byRank[c.rank].push(c);
+      }
+      const ranksInHand = Object.keys(byRank);
+      ranksInHand.sort((a, b) => byRank[b].length - byRank[a].length);
+      const chosenRank = ranksInHand[0];
+      const cards = byRank[chosenRank].slice(0, Math.min(2, byRank[chosenRank].length));
+      return {
+        action: 'play',
+        cardIds: cards.map((c) => c.id),
+        declaredRank: chosenRank,
+      };
+    }
     const card = botPlayer.hand[Math.floor(Math.random() * botPlayer.hand.length)];
     return { action: 'play', cardIds: [card.id], declaredRank: room.currentRank };
   }

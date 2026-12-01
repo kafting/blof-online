@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Blöf Online — İskambil Masası</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-glow glow-1"></div>
+    <div class="ambient-glow glow-2"></div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- ================= LANDING SCREEN ================= -->
+  <section id="screen-home" class="screen active">
+    <div class="home-card">
+      <div class="hero-cards-emblem" aria-hidden="true">
+        <div class="emblem-card ec-left"><span>K</span><b>♥</b></div>
+        <div class="emblem-card ec-mid"><span>A</span><b>♠</b></div>
+        <div class="emblem-card ec-right"><span>Q</span><b>♦</b></div>
+      </div>
+
+      <h1 class="brand-title">BLÖF</h1>
+      <p class="brand-subtitle">Online İskambil &amp; Psikoloji Masası</p>
+
+      <div id="invite-banner" class="invite-banner hidden">
+        <span>💌</span>
+        <div>Oyun daveti aldın! Oda kodu hazır: <strong id="invite-code-label"></strong></div>
+      </div>
+
+      <div class="form-group">
+        <label for="input-name">Oyuncu Adın</label>
+        <input id="input-name" type="text" maxlength="20" placeholder="Adını yaz..." autocomplete="off" />
+      </div>
+
+      <div class="home-actions">
+        <button id="btn-create-room" class="btn btn-gold btn-lg btn-full">
+          <span>✨ Yeni Masa Oluştur</span>
+        </button>
+
+        <div class="divider"><span>veya odaya katıl</span></div>
+
+        <div class="join-row">
+          <input id="input-room-code" type="text" maxlength="6" placeholder="ODA KODU" autocomplete="off" />
+          <button id="btn-join-room" class="btn btn-emerald">Katıl</button>
+        </div>
+      </div>
+
+      <div class="home-footer">
+        <button id="btn-open-rules-home" class="btn-link">📜 Oyun Kuralları</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= LOBBY SCREEN ================= -->
+  <section id="screen-lobby" class="screen">
+    <div class="lobby-card">
+      <div class="lobby-header">
+        <div class="lobby-title-block">
+          <span class="pill-label">ÖZEL MASA LOBİSİ</span>
+          <div class="room-code-row">
+            <h2 class="room-code-heading" id="lobby-room-code">------</h2>
+            <button id="btn-copy-link" class="btn btn-gold btn-sm">🔗 Davet Linkini Kopyala</button>
+          </div>
+        </div>
+        <button id="btn-leave-lobby" class="btn btn-ghost btn-sm">← Çık</button>
+      </div>
+
+      <div class="lobby-grid">
+        <!-- Players Panel -->
+        <div class="lobby-panel">
+          <div class="panel-head">
+            <h3>Masadaki Oyuncular (<span id="lobby-player-count">0</span>/8)</h3>
+            <button id="btn-add-bot" class="btn-chip hidden">🤖 + Bot Ekle</button>
+          </div>
+          <ul id="lobby-players-list" class="players-list"></ul>
+          <p class="panel-tip">
+            Linki sevgiline at — tıklayınca direkt bu masaya oturur. İstersen tek başına <strong>Bot</strong> ile de hemen deneyebilirsin!
+          </p>
+        </div>
+
+        <!-- Settings Panel -->
+        <div class="lobby-panel">
+          <div class="panel-head">
+            <h3>Masa Ayarları</h3>
+          </div>
+
+          <div class="seg-setting">
+            <span class="seg-label">Oyun Yönü</span>
+            <div class="segmented" data-setting="direction">
+              <button type="button" class="seg-btn active" data-value="cw">↻ Saat Yönü</button>
+              <button type="button" class="seg-btn" data-value="ccw">↺ Tersi</button>
+            </div>
+          </div>
+
+          <div class="seg-setting">
+            <span class="seg-label">Kart Dağıtımı</span>
+            <div class="segmented" data-setting="dealMode">
+              <button type="button" class="seg-btn active" data-value="full">Tüm Deste Eşit</button>
+              <button type="button" class="seg-btn" data-value="13">Kişi Başı 13 Kart</button>
+            </div>
+          </div>
+
+          <div class="seg-setting">
+            <span class="seg-label">Deste Sayısı</span>
+            <div class="segmented" data-setting="deckCount">
+              <button type="button" class="seg-btn active" data-value="auto">Otomatik</button>
+              <button type="button" class="seg-btn" data-value="1">1 Deste</button>
+              <button type="button" class="seg-btn" data-value="2">2 Deste</button>
+            </div>
+          </div>
+
+          <div class="seg-setting">
+            <span class="seg-label">Puanlama</span>
+            <div class="segmented" data-setting="scoringMode">
+              <button type="button" class="seg-btn active" data-value="cards">Kalan Kartlar</button>
+              <button type="button" class="seg-btn" data-value="round">+100 Puan</button>
+            </div>
+          </div>
+
+          <p id="host-only-note" class="muted-note hidden">Ayarları sadece masa kurucusu değiştirebilir.</p>
+        </div>
+      </div>
+
+      <div class="lobby-footer">
+        <button id="btn-open-rules-lobby" class="btn btn-ghost">📜 Kurallar</button>
+        <button id="btn-start-game" class="btn btn-gold btn-lg">🃏 Oyunu Başlat</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= GAME TABLE SCREEN ================= -->
+  <section id="screen-game" class="screen">
+    <!-- Top HUD -->
+    <header class="game-topbar">
+      <div class="topbar-left">
+        <span class="topbar-brand">BLÖF</span>
+        <span class="hud-pill" id="game-room-pill">ODA: ------</span>
+        <span class="hud-pill accent" id="game-round-pill">1. EL</span>
+        <span class="hud-pill hide-sm" id="game-dir-pill">↻ Saat Yönü</span>
+      </div>
+      <div class="topbar-right">
+        <button id="btn-copy-link-game" class="icon-btn" title="Davet Linkini Kopyala">🔗</button>
+        <button id="btn-toggle-sound" class="icon-btn" title="Sesi Aç/Kapat">🔊</button>
+        <button id="btn-toggle-drawer" class="icon-btn" title="Sohbet &amp; Geçmiş">💬</button>
+        <button id="btn-open-rules-game" class="icon-btn" title="Kurallar">📜</button>
+        <button id="btn-leave-game" class="icon-btn danger" title="Masadan Ayrıl">🚪</button>
+      </div>
+    </header>
+
+    <!-- Table Arena with Oval Mahogany & Emerald Felt -->
+    <main class="arena-wrapper">
+      <!-- Opponents sitting around top of table -->
+      <div id="opponents-row" class="opponents-row"></div>
+
+      <div class="poker-table-outer">
+        <div class="poker-table-felt">
+          <div class="felt-watermark" aria-hidden="true">♠ BLÖF ♥</div>
+
+          <div id="turn-banner" class="turn-banner">Sıra bekleniyor...</div>
+
+          <div class="pile-arena">
+            <div class="pile-stack" id="pile-stack">
+              <div class="pile-empty-ring">Yerde Kart Yok</div>
+            </div>
+
+            <div class="pile-info">
+              <div class="claim-badge" id="claim-badge">Yeni Tur</div>
+              <div class="pile-meta" id="pile-meta">Ortada 0 kart var</div>
+              <div class="last-play-text" id="last-play-text"></div>
+            </div>
+          </div>
+
+          <!-- Quick Reactions -->
+          <div class="reactions-bar">
+            <button class="react-btn" data-emoji="🤔" data-text="Şüpheli...">🤔 Şüpheli</button>
+            <button class="react-btn" data-emoji="😏" data-text="Kesin doğru!">😏 Doğru</button>
+            <button class="react-btn" data-emoji="👀" data-text="Gözlerime bak">👀 Bakayım</button>
+            <button class="react-btn" data-emoji="❤️" data-text="">❤️</button>
+            <button class="react-btn" data-emoji="😂" data-text="">😂</button>
+            <button class="react-btn" data-emoji="🔥" data-text="">🔥</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Dock: Action Controls + Player Hand -->
+    <section class="player-dock">
+      <div id="action-panel" class="action-panel">
+        <div id="rank-selector-wrap" class="rank-selector-wrap hidden">
+          <span class="rank-selector-label">Söyleyeceğin kart değeri:</span>
+          <div id="rank-buttons" class="rank-buttons"></div>
+        </div>
+
+        <div class="action-buttons-row">
+          <button id="btn-play-cards" class="btn btn-gold" disabled>
+            Kartları At (0)
+          </button>
+          <button id="btn-pass" class="btn btn-ghost" disabled>Pas Geç</button>
+          <button id="btn-call-bluff" class="btn btn-bluff" disabled>🚨 BLÖF!</button>
+        </div>
+      </div>
+
+      <div class="hand-section">
+        <div class="hand-header">
+          <div class="my-status">
+            <span class="my-avatar" id="my-avatar">S</span>
+            <strong id="my-name-label">Sen</strong>
+            <span class="my-score-pill" id="my-score-pill">0 Puan</span>
+            <span class="my-cards-pill" id="my-cards-pill">0 Kart</span>
+          </div>
+          <div class="hand-tools">
+            <button id="btn-clear-selection" class="btn-mini">Seçimi Temizle</button>
+          </div>
+        </div>
+        <div id="my-hand" class="my-hand"></div>
+      </div>
+    </section>
+
+    <!-- Side Drawer: Chat & Log -->
+    <aside id="side-drawer" class="side-drawer">
+      <div class="drawer-header">
+        <div class="drawer-tabs">
+          <button class="drawer-tab active" data-tab="log">Oyun Akışı</button>
+          <button class="drawer-tab" data-tab="chat">Sohbet</button>
+        </div>
+        <button id="btn-close-drawer" class="icon-btn">✕</button>
+      </div>
+      <div id="drawer-log" class="drawer-body active"></div>
+      <div id="drawer-chat" class="drawer-body">
+        <div id="chat-messages" class="chat-messages"></div>
+        <form id="chat-form" class="chat-form">
+          <input id="chat-input" type="text" maxlength="200" placeholder="Mesaj yaz..." autocomplete="off" />
+          <button type="submit" class="btn btn-gold btn-sm">Gönder</button>
+        </form>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ================= BLUFF REVEAL MODAL ================= -->
+  <div id="modal-bluff" class="modal-backdrop hidden">
+    <div class="modal-card bluff-modal">
+      <div id="bluff-verdict-badge" class="verdict-badge">BLÖF YAKALANDI!</div>
+      <h2 id="bluff-headline">...</h2>
+      <p id="bluff-subtext" class="bluff-subtext"></p>
+      <div id="bluff-cards-reveal" class="bluff-cards-reveal"></div>
+      <p id="bluff-penalty-text" class="bluff-penalty-text"></p>
+      <button id="btn-close-bluff" class="btn btn-gold btn-lg">Devam Et</button>
+    </div>
+  </div>
+
+  <!-- ================= ROUND OVER MODAL ================= -->
+  <div id="modal-round-over" class="modal-backdrop hidden">
+    <div class="modal-card round-over-modal">
+      <div class="trophy-icon">🏆</div>
+      <h2 id="winner-headline">Kazanan!</h2>
+      <p id="winner-subtext" class="bluff-subtext"></p>
+      <table class="scoreboard-table">
+        <thead>
+          <tr>
+            <th>Oyuncu</th>
+            <th>Kalan Kart</th>
+            <th>Galibiyet</th>
+            <th>Puan</th>
+          </tr>
+        </thead>
+        <tbody id="scoreboard-body"></tbody>
+      </table>
+      <div class="round-over-actions">
+        <button id="btn-next-round" class="btn btn-gold btn-lg">🃏 Yeni El Başlat</button>
+        <p id="wait-host-next" class="muted-note hidden">Masa kurucusunun yeni eli başlatması bekleniyor...</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= RULES MODAL ================= -->
+  <div id="modal-rules" class="modal-backdrop hidden">
+    <div class="modal-card rules-modal">
+      <div class="rules-header">
+        <h2>📜 Blöf Oyun Kuralları</h2>
+        <button id="btn-close-rules" class="icon-btn">✕</button>
+      </div>
+      <div class="rules-content">
+        <p><strong>Blöf</strong>, eldeki iskambil kartlarını rakiplerden önce bitirmeye dayalı, kart sayma ve psikolojik analize dayanan bir oyundur.</p>
+        <h4>Hazırlık ve Dağıtım</h4>
+        <ul>
+          <li>Kartlar iyice karıştırılır ve oyunculara mümkün olduğunca eşit dağıtılır (Tüm deste eşit veya kişi başı 13 kart seçilebilir; dağılım eşit değilse elinde en çok kart bulunan kişi oyuna başlar).</li>
+          <li>5+ oyuncu olduğunda otomatik olarak 2 deste (104 kart) kullanılır.</li>
+          <li>Oyun yönü saat yönünde (↻) veya saat yönünün tersine (↺) olarak lobide belirlenir.</li>
+        </ul>
+        <h4>Oynanış Sırası</h4>
+        <ul>
+          <li>Sırası gelen oyuncu, yere kapalı olarak bir veya birden fazla kart atar ve hangi değerde olduğunu söyler (örn. <em>"2 tane 7'li"</em> veya <em>"1 Papaz"</em>). Doğru söyleyebilir veya blöf yapabilir.</li>
+          <li>Sıradaki oyuncu şu hamlelerden birini yapar:
+            <ul>
+              <li><strong>Kart Atmak:</strong> Aynı değerde olduğunu söyleyerek kapalı kart ekler.</li>
+              <li><strong>Pas Geçmek:</strong> Sırayı bir sonraki oyuncuya devreder. Herkes pas geçerse yerdeki kartlar temizlenir ve son kart atan oyuncu yeni bir değerle başlar.</li>
+              <li><strong>"Blöf!" Demek:</strong> Son atılan kartların söylenen değerde olmadığını iddia ederek kartları açtırır.</li>
+            </ul>
+          </li>
+        </ul>
+        <h4>"Blöf!" Dendiğinde Ne Olur?</h4>
+        <ul>
+          <li><strong>Kartlar blöf çıkarsa:</strong> Kartı atan kişi yakalanır ve yerdeki tüm kartları eline alır.</li>
+          <li><strong>Kartlar doğru çıkarsa:</strong> "Blöf!" diyen kişi yanılır ve yerdeki tüm kartları eline alır.</li>
+        </ul>
+        <h4>Kazanma ve Puanlama</h4>
+        <ul>
+          <li>Elindeki son kartları atan oyuncuya rakipler son kez "Blöf!" diyebilir. Yakalanmazsa (veya doğru çıkarsa) eli kazanır!</li>
+          <li>Puanlama, lobideki seçime göre rakiplerin elinde kalan kart sayısı kadar veya el başına +100 puan şeklinde hesaplanır.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

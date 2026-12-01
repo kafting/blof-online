@@ -1,0 +1,819 @@
+(() => {
+  const socket = io();
+
+  const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+  const RANK_LABELS = {
+    A: 'As',
+    '2': "2'li",
+    '3': "3'lü",
+    '4': "4'lü",
+    '5': "5'li",
+    '6': "6'lı",
+    '7': "7'li",
+    '8': "8'li",
+    '9': "9'lu",
+    '10': "10'lu",
+    J: 'Vale',
+    Q: 'Kız',
+    K: 'Papaz',
+  };
+
+  let sessionId = localStorage.getItem('blof_session_id');
+  if (!sessionId) {
+    sessionId = 'p_' + Math.random().toString(36).slice(2, 11) + Date.now().toString(36);
+    localStorage.setItem('blof_session_id', sessionId);
+  }
+
+  let state = null;
+  let selectedCardIds = new Set();
+  let selectedDeclaredRank = null;
+  let lastShownBluffTimestamp = 0;
+  let soundEnabled = true;
+
+  // ================= WEB AUDIO SFX =================
+  let audioCtx = null;
+  function playTone(freq, duration = 0.12, type = 'sine', vol = 0.08) {
+    if (!soundEnabled) return;
+    try {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    } catch {
+      // Ignore audio errors
+    }
+  }
+
+  const sfx = {
+    cardSelect: () => playTone(540, 0.055, 'triangle', 0.055),
+    playCards: () => {
+      playTone(320, 0.08, 'triangle', 0.085);
+      setTimeout(() => playTone(440, 0.09, 'triangle', 0.065), 55);
+    },
+    bluffCaught: () => {
+      playTone(440, 0.14, 'sawtooth', 0.075);
+      setTimeout(() => playTone(310, 0.25, 'sawtooth', 0.075), 140);
+    },
+    bluffTruth: () => {
+      playTone(523, 0.11, 'sine', 0.085);
+      setTimeout(() => playTone(659, 0.18, 'sine', 0.085), 110);
+    },
+    win: () => {
+      [523, 659, 784, 1046].forEach((f, i) => {
+        setTimeout(() => playTone(f, 0.2, 'triangle', 0.085), i * 100);
+      });
+    },
+  };
+
+  // ================= DOM REFS =================
+  const screens = {
+    home: document.getElementById('screen-home'),
+    lobby: document.getElementById('screen-lobby'),
+    game: document.getElementById('screen-game'),
+  };
+
+  const inputName = document.getElementById('input-name');
+  const inputRoomCode = document.getElementById('input-room-code');
+  const inviteBanner = document.getElementById('invite-banner');
+  const inviteCodeLabel = document.getElementById('invite-code-label');
+
+  const lobbyRoomCode = document.getElementById('lobby-room-code');
+  const lobbyPlayerCount = document.getElementById('lobby-player-count');
+  const lobbyPlayersList = document.getElementById('lobby-players-list');
+  const btnAddBot = document.getElementById('btn-add-bot');
+  const hostOnlyNote = document.getElementById('host-only-note');
+  const btnStartGame = document.getElementById('btn-start-game');
+
+  const gameRoomPill = document.getElementById('game-room-pill');
+  const gameRoundPill = document.getElementById('game-round-pill');
+  const gameDirPill = document.getElementById('game-dir-pill');
+  const opponentsRow = document.getElementById('opponents-row');
+  const turnBanner = document.getElementById('turn-banner');
+  const pileStack = document.getElementById('pile-stack');
+  const claimBadge = document.getElementById('claim-badge');
+  const pileMeta = document.getElementById('pile-meta');
+  const lastPlayText = document.getElementById('last-play-text');
+
+  const rankSelectorWrap = document.getElementById('rank-selector-wrap');
+  const rankButtonsEl = document.getElementById('rank-buttons');
+  const btnPlayCards = document.getElementById('btn-play-cards');
+  const btnPass = document.getElementById('btn-pass');
+  const btnCallBluff = document.getElementById('btn-call-bluff');
+
+  const myAvatar = document.getElementById('my-avatar');
+  const myNameLabel = document.getElementById('my-name-label');
+  const myScorePill = document.getElementById('my-score-pill');
+  const myCardsPill = document.getElementById('my-cards-pill');
+  const myHandEl = document.getElementById('my-hand');
+
+  const sideDrawer = document.getElementById('side-drawer');
+  const drawerLog = document.getElementById('drawer-log');
+  const chatMessages = document.getElementById('chat-messages');
+  const chatForm = document.getElementById('chat-form');
+  const chatInput = document.getElementById('chat-input');
+
+  const modalBluff = document.getElementById('modal-bluff');
+  const bluffVerdictBadge = document.getElementById('bluff-verdict-badge');
+  const bluffHeadline = document.getElementById('bluff-headline');
+  const bluffSubtext = document.getElementById('bluff-subtext');
+  const bluffCardsReveal = document.getElementById('bluff-cards-reveal');
+  const bluffPenaltyText = document.getElementById('bluff-penalty-text');
+
+  const modalRoundOver = document.getElementById('modal-round-over');
+  const winnerHeadline = document.getElementById('winner-headline');
+  const winnerSubtext = document.getElementById('winner-subtext');
+  const scoreboardBody = document.getElementById('scoreboard-body');
+  const btnNextRound = document.getElementById('btn-next-round');
+  const waitHostNext = document.getElementById('wait-host-next');
+
+  const modalRules = document.getElementById('modal-rules');
+
+  // ================= HELPERS =================
+  function showScreen(name) {
+    Object.values(screens).forEach((s) => s.classList.remove('active'));
+    screens[name].classList.add('active');
+  }
+
+  function toast(msg, type = 'info') {
+    const container = document.getElementById('toast-container');
+    const el = document.createElement('div');
+    el.className = `toast ${type === 'error' ? 'error' : ''}`;
+    el.textContent = msg;
+    container.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 0.25s ease';
+      setTimeout(() => el.remove(), 260);
+    }, 2600);
+  }
+
+  function copyInviteLink() {
+    if (!state) return;
+    const url = `${window.location.origin}/?oda=${state.code}`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(
+        () => toast('🔗 Davet linki kopyalandı! Gönderebilirsin.'),
+        () => fallbackCopy(url)
+      );
+    } else {
+      fallbackCopy(url);
+    }
+  }
+
+  function fallbackCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    toast('🔗 Davet linki kopyalandı!');
+  }
+
+  function isRedSuit(suit) {
+    return suit === '♥' || suit === '♦';
+  }
+
+  // Build rank selector buttons once
+  RANKS.forEach((rank) => {
+    const btn = document.createElement('button');
+    btn.className = 'rank-btn';
+    btn.textContent = rank;
+    btn.title = RANK_LABELS[rank];
+    btn.dataset.rank = rank;
+    btn.addEventListener('click', () => {
+      selectedDeclaredRank = rank;
+      document.querySelectorAll('.rank-btn').forEach((b) => {
+        b.classList.toggle('selected', b.dataset.rank === rank);
+      });
+      updateActionButtons();
+    });
+    rankButtonsEl.appendChild(btn);
+  });
+
+  // Restore saved name & check URL ?oda=XXXXXX
+  const savedName = localStorage.getItem('blof_player_name');
+  if (savedName) inputName.value = savedName;
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const inviteCode = urlParams.get('oda');
+  if (inviteCode) {
+    const clean = inviteCode.trim().toUpperCase().slice(0, 6);
+    inputRoomCode.value = clean;
+    inviteCodeLabel.textContent = clean;
+    inviteBanner.classList.remove('hidden');
+  }
+
+  // ================= EVENT LISTENERS =================
+  document.getElementById('btn-create-room').addEventListener('click', () => {
+    const name = inputName.value.trim();
+    if (!name) return toast('Lütfen önce adını yaz!', 'error');
+    localStorage.setItem('blof_player_name', name);
+    socket.emit('create_room', { name, sessionId }, (res) => {
+      if (res?.error) return toast(res.error, 'error');
+      window.history.replaceState({}, '', `/?oda=${res.code}`);
+      toast(`Masa oluşturuldu: ${res.code}`);
+    });
+  });
+
+  document.getElementById('btn-join-room').addEventListener('click', () => {
+    const name = inputName.value.trim();
+    const code = inputRoomCode.value.trim().toUpperCase();
+    if (!name) return toast('Lütfen önce adını yaz!', 'error');
+    if (!code) return toast('Oda kodunu gir!', 'error');
+    localStorage.setItem('blof_player_name', name);
+    socket.emit('join_room', { code, name, sessionId }, (res) => {
+      if (res?.error) return toast(res.error, 'error');
+      window.history.replaceState({}, '', `/?oda=${res.code}`);
+      toast(`Masaya katıldın: ${res.code}`);
+    });
+  });
+
+  inputRoomCode.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') document.getElementById('btn-join-room').click();
+  });
+
+  document.getElementById('btn-copy-link').addEventListener('click', copyInviteLink);
+  document.getElementById('btn-copy-link-game').addEventListener('click', copyInviteLink);
+
+  function leaveCurrentRoom() {
+    socket.emit('leave_room');
+    state = null;
+    selectedCardIds.clear();
+    selectedDeclaredRank = null;
+    window.history.replaceState({}, '', '/');
+    showScreen('home');
+  }
+
+  document.getElementById('btn-leave-lobby').addEventListener('click', leaveCurrentRoom);
+  document.getElementById('btn-leave-game').addEventListener('click', () => {
+    if (confirm('Masadan ayrılmak istediğine emin misin?')) {
+      leaveCurrentRoom();
+    }
+  });
+
+  // Bot button
+  btnAddBot.addEventListener('click', () => {
+    socket.emit('add_bot', {}, (res) => {
+      if (res?.error) toast(res.error, 'error');
+    });
+  });
+
+  // Segmented lobby settings
+  document.querySelectorAll('.segmented').forEach((group) => {
+    const key = group.dataset.setting;
+    group.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!state || state.hostSessionId !== state.mySessionId) return;
+        const payload = { ...state.settings, [key]: btn.dataset.value };
+        socket.emit('update_settings', payload, (res) => {
+          if (res?.error) toast(res.error, 'error');
+        });
+      });
+    });
+  });
+
+  btnStartGame.addEventListener('click', () => {
+    socket.emit('start_game', {}, (res) => {
+      if (res?.error) toast(res.error, 'error');
+    });
+  });
+
+  btnNextRound.addEventListener('click', () => {
+    socket.emit('start_game', {}, (res) => {
+      if (res?.error) toast(res.error, 'error');
+      else modalRoundOver.classList.add('hidden');
+    });
+  });
+
+  btnPlayCards.addEventListener('click', () => {
+    if (!state || selectedCardIds.size === 0) return;
+    const declaredRank = state.currentRank || selectedDeclaredRank;
+    if (!declaredRank) return toast('Lütfen bir kart değeri seç!', 'error');
+
+    socket.emit(
+      'play_cards',
+      { cardIds: Array.from(selectedCardIds), declaredRank },
+      (res) => {
+        if (res?.error) return toast(res.error, 'error');
+        sfx.playCards();
+        selectedCardIds.clear();
+        selectedDeclaredRank = null;
+        document.querySelectorAll('.rank-btn').forEach((b) => b.classList.remove('selected'));
+      }
+    );
+  });
+
+  btnPass.addEventListener('click', () => {
+    socket.emit('pass_turn', {}, (res) => {
+      if (res?.error) toast(res.error, 'error');
+    });
+  });
+
+  btnCallBluff.addEventListener('click', () => {
+    socket.emit('call_bluff', {}, (res) => {
+      if (res?.error) toast(res.error, 'error');
+    });
+  });
+
+  document.getElementById('btn-clear-selection').addEventListener('click', () => {
+    selectedCardIds.clear();
+    renderHand();
+    updateActionButtons();
+  });
+
+  // Reactions
+  document.querySelectorAll('.react-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      socket.emit('send_reaction', {
+        emoji: btn.dataset.emoji,
+        text: btn.dataset.text,
+      });
+    });
+  });
+
+  // Sound toggle
+  const btnSound = document.getElementById('btn-toggle-sound');
+  btnSound.addEventListener('click', () => {
+    soundEnabled = !soundEnabled;
+    btnSound.textContent = soundEnabled ? '🔊' : '🔇';
+  });
+
+  // Drawer
+  document.getElementById('btn-toggle-drawer').addEventListener('click', () => {
+    sideDrawer.classList.toggle('open');
+  });
+  document.getElementById('btn-close-drawer').addEventListener('click', () => {
+    sideDrawer.classList.remove('open');
+  });
+
+  document.querySelectorAll('.drawer-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.drawer-tab').forEach((t) => t.classList.remove('active'));
+      tab.classList.add('active');
+      const target = tab.dataset.tab;
+      document.getElementById('drawer-log').classList.toggle('active', target === 'log');
+      document.getElementById('drawer-chat').classList.toggle('active', target === 'chat');
+    });
+  });
+
+  chatForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const message = chatInput.value.trim();
+    if (!message) return;
+    socket.emit('send_chat', { message });
+    chatInput.value = '';
+  });
+
+  // Modals
+  document.getElementById('btn-close-bluff').addEventListener('click', () => {
+    modalBluff.classList.add('hidden');
+  });
+
+  ['btn-open-rules-home', 'btn-open-rules-lobby', 'btn-open-rules-game'].forEach((id) => {
+    document.getElementById(id).addEventListener('click', () => {
+      modalRules.classList.remove('hidden');
+    });
+  });
+
+  document.getElementById('btn-close-rules').addEventListener('click', () => {
+    modalRules.classList.add('hidden');
+  });
+
+  modalRules.addEventListener('click', (e) => {
+    if (e.target === modalRules) modalRules.classList.add('hidden');
+  });
+
+  // ================= RENDERING =================
+  function renderLobby() {
+    showScreen('lobby');
+    lobbyRoomCode.textContent = state.code;
+    lobbyPlayerCount.textContent = state.players.length;
+
+    const isHost = state.hostSessionId === state.mySessionId;
+    btnAddBot.classList.toggle('hidden', !isHost || state.players.length >= 8);
+
+    lobbyPlayersList.innerHTML = '';
+    state.players.forEach((p) => {
+      const li = document.createElement('li');
+      const left = document.createElement('div');
+      left.className = 'player-row-left';
+
+      const avatar = document.createElement('span');
+      avatar.className = `player-mini-avatar ${p.isBot ? 'bot' : ''}`;
+      avatar.textContent = p.isBot ? '🤖' : p.name.charAt(0).toUpperCase();
+
+      const label = document.createElement('span');
+      label.textContent = `${p.name}${p.sessionId === state.mySessionId ? ' (Sen)' : ''}`;
+
+      left.appendChild(avatar);
+      left.appendChild(label);
+      li.appendChild(left);
+
+      const right = document.createElement('div');
+      if (p.isHost) {
+        const tag = document.createElement('span');
+        tag.className = 'player-tag';
+        tag.textContent = 'Kurucu';
+        right.appendChild(tag);
+      } else if (p.isBot) {
+        const tag = document.createElement('span');
+        tag.className = 'player-tag bot-tag';
+        tag.textContent = 'BOT';
+        right.appendChild(tag);
+
+        if (isHost) {
+          const rm = document.createElement('button');
+          rm.className = 'btn-remove-bot';
+          rm.title = 'Botu çıkar';
+          rm.textContent = '✕';
+          rm.addEventListener('click', () => {
+            socket.emit('remove_bot', { botSessionId: p.sessionId });
+          });
+          right.appendChild(rm);
+        }
+      }
+      li.appendChild(right);
+      lobbyPlayersList.appendChild(li);
+    });
+
+    // Update segmented buttons active states
+    document.querySelectorAll('.segmented').forEach((group) => {
+      const key = group.dataset.setting;
+      const currentVal = String(state.settings[key]);
+      group.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.value === currentVal);
+        btn.disabled = !isHost;
+      });
+    });
+
+    hostOnlyNote.classList.toggle('hidden', isHost);
+
+    btnStartGame.classList.toggle('hidden', !isHost);
+    btnStartGame.disabled = false;
+    btnStartGame.textContent =
+      state.players.length === 1 ? '🤖 Tek Başına Dene (Botla Başlat)' : '🃏 Oyunu Başlat';
+  }
+
+  function renderGame() {
+    showScreen('game');
+
+    const me = state.players.find((p) => p.sessionId === state.mySessionId);
+    const isMyTurn = state.turnSessionId === state.mySessionId && state.status === 'playing';
+    const turnPlayer = state.players.find((p) => p.sessionId === state.turnSessionId);
+
+    // Topbar
+    gameRoomPill.textContent = `ODA: ${state.code}`;
+    gameRoundPill.textContent = `${state.roundNumber}. EL`;
+    gameDirPill.textContent =
+      state.settings.direction === 'cw' ? '↻ Saat Yönü' : '↺ Saat Yönü Tersi';
+
+    // Opponents
+    opponentsRow.innerHTML = '';
+    state.players
+      .filter((p) => p.sessionId !== state.mySessionId)
+      .forEach((p) => {
+        const chip = document.createElement('div');
+        chip.className = 'opponent-chip';
+        chip.dataset.sessionId = p.sessionId;
+        if (p.sessionId === state.turnSessionId && state.status === 'playing') {
+          chip.classList.add('active-turn');
+        }
+        if (!p.connected) chip.classList.add('disconnected');
+
+        const miniCount = Math.min(p.cardCount, 5);
+        let miniFanHtml = '';
+        for (let i = 0; i < miniCount; i++) {
+          const r = (i - (miniCount - 1) / 2) * 7;
+          miniFanHtml += `<span class="mini-card-back" style="transform:rotate(${r}deg)"></span>`;
+        }
+
+        chip.innerHTML = `
+          <div class="opponent-avatar ${p.isBot ? 'bot' : ''}">${
+          p.isBot ? '🤖' : escapeHtml(p.name.charAt(0).toUpperCase())
+        }</div>
+          <div class="opponent-info">
+            <span class="opponent-name">${escapeHtml(p.name)}</span>
+            <span class="opponent-meta">${p.cardCount} kart · ${p.score}p</span>
+          </div>
+          <div class="opponent-mini-fan">${miniFanHtml}</div>
+        `;
+
+        if (p.sessionId === state.turnSessionId && state.status === 'playing') {
+          const b = document.createElement('span');
+          b.className = 'opponent-badge';
+          b.textContent = 'SIRADA';
+          chip.appendChild(b);
+        } else if (p.passed) {
+          const b = document.createElement('span');
+          b.className = 'opponent-badge passed';
+          b.textContent = 'PAS';
+          chip.appendChild(b);
+        }
+
+        opponentsRow.appendChild(chip);
+      });
+
+    // Turn banner
+    if (state.status === 'round_over') {
+      turnBanner.className = 'turn-banner';
+      turnBanner.textContent = `🏆 ${state.roundWinner?.name || ''} eli kazandı!`;
+    } else if (isMyTurn) {
+      turnBanner.className = 'turn-banner my-turn';
+      if (state.pendingWinnerSessionId) {
+        const pw = state.players.find((p) => p.sessionId === state.pendingWinnerSessionId);
+        turnBanner.textContent = `⚡ ${pw?.name} son kartını attı! BLÖF diyebilir veya Pas geçebilirsin.`;
+      } else if (!state.currentRank) {
+        turnBanner.textContent = '✨ Sıra SENDE! Kartlarını seç, değerini söyle ve masaya at.';
+      } else {
+        turnBanner.textContent = `✨ Sıra SENDE! ${state.currentRankLabel} ekle, Pas geç veya BLÖF de.`;
+      }
+    } else {
+      turnBanner.className = 'turn-banner';
+      turnBanner.textContent = `⏳ Sıra ${turnPlayer ? turnPlayer.name : '...'} oyuncusunda`;
+    }
+
+    // Pile visual stack
+    pileStack.innerHTML = '';
+    if (state.pileCount === 0) {
+      pileStack.innerHTML = '<div class="pile-empty-ring">Yerde Kart Yok</div>';
+    } else {
+      const visibleCards = Math.min(state.pileCount, 7);
+      for (let i = 0; i < visibleCards; i++) {
+        const back = document.createElement('div');
+        back.className = 'card-back';
+        const rot = (i - visibleCards / 2) * 5.2;
+        const offset = i * -1.5;
+        back.style.transform = `translate(${offset}px, ${offset}px) rotate(${rot}deg)`;
+        pileStack.appendChild(back);
+      }
+    }
+
+    // Pile text
+    if (state.currentRank) {
+      claimBadge.textContent = `İddia: ${state.currentRankLabel}`;
+    } else {
+      claimBadge.textContent = 'Yeni Tur — Serbest Değer';
+    }
+    pileMeta.textContent = `Ortada ${state.pileCount} kapalı kart var`;
+
+    if (state.lastPlay) {
+      lastPlayText.textContent = `Son hamle: ${state.lastPlay.name}, ${state.lastPlay.count} tane ${state.lastPlay.declaredLabel} attı.`;
+    } else {
+      lastPlayText.textContent = 'Masa temiz, ilk hamle bekleniyor.';
+    }
+
+    // Rank selector visibility
+    const showRankPicker = isMyTurn && !state.currentRank && !state.pendingWinnerSessionId;
+    rankSelectorWrap.classList.toggle('hidden', !showRankPicker);
+
+    // My status
+    if (me) {
+      myAvatar.textContent = me.name.charAt(0).toUpperCase();
+      myNameLabel.textContent = me.name;
+      myScorePill.textContent = `${me.score} Puan`;
+      myCardsPill.textContent = `${me.cardCount} Kart`;
+    }
+
+    // Clean selected cards that are no longer in hand
+    const handIds = new Set(state.myHand.map((c) => c.id));
+    for (const id of Array.from(selectedCardIds)) {
+      if (!handIds.has(id)) selectedCardIds.delete(id);
+    }
+
+    renderHand();
+    updateActionButtons();
+    renderLogs();
+
+    if (
+      state.lastBluffResult &&
+      state.lastBluffResult.timestamp !== lastShownBluffTimestamp
+    ) {
+      lastShownBluffTimestamp = state.lastBluffResult.timestamp;
+      showBluffModal(state.lastBluffResult);
+    }
+
+    if (state.status === 'round_over' && state.roundWinner) {
+      showRoundOverModal();
+    } else {
+      modalRoundOver.classList.add('hidden');
+    }
+  }
+
+  function renderHand() {
+    myHandEl.innerHTML = '';
+    if (!state) return;
+
+    const isMyTurn = state.turnSessionId === state.mySessionId && state.status === 'playing';
+    const canSelect = isMyTurn && !state.pendingWinnerSessionId;
+    const total = state.myHand.length;
+    const mid = (total - 1) / 2;
+
+    state.myHand.forEach((card, idx) => {
+      const el = document.createElement('div');
+      el.className = `playing-card ${isRedSuit(card.suit) ? 'red' : 'black'}`;
+      if (selectedCardIds.has(card.id)) el.classList.add('selected');
+
+      // Subtle ergonomic card fan arc
+      const norm = total > 1 ? (idx - mid) / Math.max(mid, 1) : 0;
+      const rot = (norm * Math.min(total * 0.45, 7)).toFixed(2);
+      const arc = (Math.abs(norm) * Math.abs(norm) * 7).toFixed(1);
+      el.style.setProperty('--card-rot', `${rot}deg`);
+      el.style.setProperty('--card-arc', `${arc}px`);
+
+      el.innerHTML = `
+        <div class="card-corner">
+          <span class="card-rank">${card.rank}</span>
+          <span class="card-suit-sm">${card.suit}</span>
+        </div>
+        <div class="card-suit-center">${card.suit}</div>
+        <div class="card-corner bottom">
+          <span class="card-rank">${card.rank}</span>
+          <span class="card-suit-sm">${card.suit}</span>
+        </div>
+      `;
+
+      el.addEventListener('click', () => {
+        if (!canSelect) return;
+        sfx.cardSelect();
+        if (selectedCardIds.has(card.id)) {
+          selectedCardIds.delete(card.id);
+        } else {
+          selectedCardIds.add(card.id);
+        }
+        el.classList.toggle('selected', selectedCardIds.has(card.id));
+        updateActionButtons();
+      });
+
+      myHandEl.appendChild(el);
+    });
+  }
+
+  function updateActionButtons() {
+    if (!state) return;
+    const isMyTurn = state.turnSessionId === state.mySessionId && state.status === 'playing';
+    const count = selectedCardIds.size;
+
+    const hasRank = Boolean(state.currentRank || selectedDeclaredRank);
+    const canPlay = isMyTurn && !state.pendingWinnerSessionId && count > 0 && hasRank;
+    btnPlayCards.disabled = !canPlay;
+
+    if (state.currentRank) {
+      btnPlayCards.textContent = `${state.currentRankLabel} Olarak At (${count})`;
+    } else if (selectedDeclaredRank) {
+      btnPlayCards.textContent = `${RANK_LABELS[selectedDeclaredRank]} Olarak At (${count})`;
+    } else {
+      btnPlayCards.textContent = `Kartları At (${count})`;
+    }
+
+    const canPass = isMyTurn && Boolean(state.lastPlay);
+    btnPass.disabled = !canPass;
+
+    const canBluff =
+      isMyTurn && Boolean(state.lastPlay) && state.lastPlay.sessionId !== state.mySessionId;
+    btnCallBluff.disabled = !canBluff;
+  }
+
+  function renderLogs() {
+    drawerLog.innerHTML = '';
+    state.logs.forEach((entry) => {
+      const div = document.createElement('div');
+      div.className = `log-item ${entry.type}`;
+      div.innerHTML = `<span class="log-time">${entry.time}</span>${escapeHtml(entry.text)}`;
+      drawerLog.appendChild(div);
+    });
+  }
+
+  function showBluffModal(res) {
+    if (res.isBluff) {
+      sfx.bluffCaught();
+      bluffVerdictBadge.className = 'verdict-badge caught';
+      bluffVerdictBadge.textContent = '🚨 BLÖF YAKALANDI!';
+      bluffHeadline.textContent = `${res.accusedName} blöf yaparken yakalandı!`;
+    } else {
+      sfx.bluffTruth();
+      bluffVerdictBadge.className = 'verdict-badge truth';
+      bluffVerdictBadge.textContent = '✅ DOĞRU ÇIKTI!';
+      bluffHeadline.textContent = `${res.accusedName} doğru söylemiş!`;
+    }
+
+    bluffSubtext.textContent = `${res.challengerName}, "${res.declaredLabel}" iddiasına Blöf dedi. Açılan kartlar:`;
+
+    bluffCardsReveal.innerHTML = '';
+    res.revealedCards.forEach((card, i) => {
+      const isMatch = card.rank === res.declaredRank;
+      const el = document.createElement('div');
+      el.className = `reveal-card ${isRedSuit(card.suit) ? 'red' : 'black'} ${
+        isMatch ? 'match' : 'mismatch'
+      }`;
+      el.style.animationDelay = `${i * 0.12}s`;
+      el.innerHTML = `
+        <div class="card-corner">
+          <span class="card-rank">${card.rank}</span>
+          <span class="card-suit-sm">${card.suit}</span>
+        </div>
+        <div class="card-suit-center">${card.suit}</div>
+        <div class="card-corner bottom">
+          <span class="card-rank">${card.rank}</span>
+          <span class="card-suit-sm">${card.suit}</span>
+        </div>
+      `;
+      bluffCardsReveal.appendChild(el);
+    });
+
+    bluffPenaltyText.textContent = `📦 ${res.loserName}, yerdeki ${res.pileCount} kartı eline aldı!`;
+    modalBluff.classList.remove('hidden');
+  }
+
+  function showRoundOverModal() {
+    sfx.win();
+    const w = state.roundWinner;
+    winnerHeadline.textContent = `${w.name} ${state.roundNumber}. Eli Kazandı!`;
+    winnerSubtext.textContent = `Bu elden +${w.pointsEarned} puan kazandı.`;
+
+    scoreboardBody.innerHTML = '';
+    const sorted = [...state.players].sort((a, b) => b.score - a.score);
+    sorted.forEach((p) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><strong>${escapeHtml(p.name)}</strong>${p.sessionId === w.sessionId ? ' 🏆' : ''}</td>
+        <td>${p.cardCount}</td>
+        <td>${p.wins}</td>
+        <td><strong>${p.score}</strong></td>
+      `;
+      scoreboardBody.appendChild(tr);
+    });
+
+    const isHost = state.hostSessionId === state.mySessionId;
+    btnNextRound.classList.toggle('hidden', !isHost);
+    waitHostNext.classList.toggle('hidden', isHost);
+    modalRoundOver.classList.remove('hidden');
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // ================= SOCKET EVENTS =================
+  socket.on('room_state', (newState) => {
+    state = newState;
+    if (state.status === 'lobby') {
+      renderLobby();
+    } else {
+      renderGame();
+    }
+  });
+
+  socket.on('player_reaction', ({ sessionId: fromId, name, emoji, text }) => {
+    const label = text ? `${emoji} ${text}` : emoji;
+    const targetChip = opponentsRow.querySelector(`[data-session-id="${fromId}"]`);
+    if (targetChip) {
+      const bubble = document.createElement('div');
+      bubble.className = 'reaction-bubble';
+      bubble.textContent = label;
+      targetChip.appendChild(bubble);
+      setTimeout(() => bubble.remove(), 2700);
+    } else if (fromId === sessionId) {
+      toast(`${name}: ${label}`);
+    }
+  });
+
+  socket.on('chat_message', ({ sessionId: fromId, name, message, time }) => {
+    const div = document.createElement('div');
+    div.className = `chat-msg ${fromId === sessionId ? 'mine' : ''}`;
+    div.innerHTML = `
+      <div class="chat-msg-author">${escapeHtml(name)} · ${time}</div>
+      <div>${escapeHtml(message)}</div>
+    `;
+    chatMessages.appendChild(div);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+
+    if (!sideDrawer.classList.contains('open') && fromId !== sessionId) {
+      toast(`💬 ${name}: ${message}`);
+    }
+  });
+
+  socket.on('connect', () => {
+    if (state && state.code) {
+      socket.emit('join_room', {
+        code: state.code,
+        name: localStorage.getItem('blof_player_name') || '',
+        sessionId,
+      });
+    }
+  });
+})();

@@ -1,6 +1,7 @@
 const express = require('express');
 const http = require('http');
 const path = require('path');
+const fs = require('fs');
 const { Server } = require('socket.io');
 const {
   generateRoomCode,
@@ -27,6 +28,54 @@ const io = new Server(server, {
 });
 
 app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.json());
+
+app.use('/api', (req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
+
+const NOTES_FILE = path.join(__dirname, 'hatun-notes.json');
+let hatunNotes = [];
+try {
+  if (fs.existsSync(NOTES_FILE)) {
+    hatunNotes = JSON.parse(fs.readFileSync(NOTES_FILE, 'utf8')) || [];
+  }
+} catch {
+  hatunNotes = [];
+}
+
+function saveHatunNotes() {
+  try {
+    fs.writeFileSync(NOTES_FILE, JSON.stringify(hatunNotes), 'utf8');
+  } catch {
+    // ignore disk errors
+  }
+}
+
+app.get('/api/hatun-notes', (_req, res) => {
+  res.json(hatunNotes);
+});
+
+app.post('/api/hatun-notes', (req, res) => {
+  const w = String(req.body?.w || 'Anonim').trim().slice(0, 24) || 'Anonim';
+  const t = String(req.body?.t || '').trim().slice(0, 400);
+  if (!t) return res.status(400).json({ error: 'Mesaj boş olamaz.' });
+
+  const note = {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    w,
+    t,
+    d: new Date().toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' }),
+  };
+  hatunNotes.unshift(note);
+  if (hatunNotes.length > 100) hatunNotes.length = 100;
+  saveHatunNotes();
+  res.status(201).json(hatunNotes);
+});
 
 app.get('/health', (_req, res) => {
   res.json({ ok: true, rooms: rooms.size });
